@@ -326,7 +326,16 @@ class Orchestrator:
         from synthadoc.agents.scaffold_agent import ScaffoldAgent
         try:
             wiki_dir = self._root / "wiki"
-            protected_slugs = [p.stem for p in wiki_dir.glob("*.md")]
+            # Walk the vault recursively so subject-grouped pages are
+            # protected from overwrite by ScaffoldAgent. Stem dedup
+            # matches WikiStorage.list_pages (first-seen-wins).
+            seen: set[str] = set()
+            protected_slugs = []
+            for p in wiki_dir.rglob("*.md"):
+                if p.stem in seen:
+                    continue
+                seen.add(p.stem)
+                protected_slugs.append(p.stem)
             result = await ScaffoldAgent(
                 provider=make_provider("ingest", self._cfg)
             ).scaffold(domain=domain, protected_slugs=protected_slugs or None)

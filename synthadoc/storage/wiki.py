@@ -73,7 +73,16 @@ class WikiStorage:
             )
 
     def _page_path(self, slug: str) -> Path:
+        # Resolve a slug to its on-disk path. Try the flat-root location
+        # first (so newly-created pages land at the wiki root), then fall
+        # through to a recursive search so vaults that organise pages
+        # into subject folders (e.g. wiki/CS/Algorithm/01-foo.md) are
+        # supported.
         page_path = self._root / f"{slug}.md"
+        if not page_path.exists():
+            for nested in self._root.rglob(f"{slug}.md"):
+                self._assert_in_root(nested)
+                return nested
         self._assert_in_root(page_path)
         return page_path
 
@@ -141,7 +150,18 @@ class WikiStorage:
         return self._page_path(slug).exists()
 
     def list_pages(self) -> list[str]:
-        return [p.stem for p in self._root.glob("*.md")]
+        # Walk the vault recursively so pages in subject folders are
+        # listed. Slugs are simple file stems; if two pages share a stem
+        # across folders, the first one walked wins (matching the
+        # read-side resolution in _page_path).
+        seen: set[str] = set()
+        slugs: list[str] = []
+        for p in self._root.rglob("*.md"):
+            if p.stem in seen:
+                continue
+            seen.add(p.stem)
+            slugs.append(p.stem)
+        return slugs
 
     def append_to_index(self, slug: str, title: str) -> None:
         """Append a newly created page entry to wiki/index.md under 'Recently Added'.

@@ -52,10 +52,13 @@ def _protected_slugs(wiki_dir: Path) -> list[str]:
     if not index_path.exists():
         return []
     text = index_path.read_text(encoding="utf-8")
+    # Collect existing slugs recursively so subject-grouped pages
+    # (wiki/CS/Algorithm/01-foo.md, …) are recognised as protected.
+    existing: set[str] = {p.stem for p in (wiki_dir / "wiki").rglob("*.md")}
     slugs = []
     for m in _WIKILINK_RE.finditer(text):
         slug = m.group(1).strip()
-        if (wiki_dir / "wiki" / f"{slug}.md").exists():
+        if slug in existing:
             slugs.append(slug)
     return slugs
 

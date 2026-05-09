@@ -205,8 +205,18 @@ class IngestAgent:
         if self._wiki_root is None:
             return
         wiki_dir = self._wiki_root / "wiki"
+        # Walk the vault recursively so the overview samples from all
+        # pages, not just those at the wiki root. Stem dedup matches
+        # WikiStorage.list_pages (first-seen-wins).
+        seen: set[str] = set()
+        all_pages = []
+        for p in wiki_dir.rglob("*.md"):
+            if p.stem in seen:
+                continue
+            seen.add(p.stem)
+            all_pages.append(p)
         pages = sorted(
-            [p for p in wiki_dir.glob("*.md")
+            [p for p in all_pages
              if p.stem not in {"overview", "index", "dashboard", "log"}],
             key=lambda p: p.stat().st_mtime,
             reverse=True,

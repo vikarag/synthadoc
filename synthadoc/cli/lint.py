@@ -39,10 +39,22 @@ def _sync_orphan_frontmatter(
     wiki_dir: Path,
     page_texts: dict[str, str],
     orphan_set: set[str],
+    slug_to_path: Optional[dict[str, Path]] = None,
 ) -> None:
     """Write orphan: true/false into page frontmatter so the Obsidian dashboard
     (WHERE orphan = true) stays in sync with what lint report just computed."""
     from synthadoc.agents.lint_agent import LINT_SKIP_SLUGS
+    # If the caller didn't supply a slug→path map, build one here so
+    # nested pages can still be located when their frontmatter is
+    # rewritten below.
+    if slug_to_path is None:
+        seen: set[str] = set()
+        slug_to_path = {}
+        for p in sorted(wiki_dir.rglob("*.md")):
+            if p.stem in seen:
+                continue
+            seen.add(p.stem)
+            slug_to_path[p.stem] = p
     for slug, text in page_texts.items():
         if slug in LINT_SKIP_SLUGS:
             continue
@@ -51,7 +63,7 @@ def _sync_orphan_frontmatter(
         if fm.get("orphan", False) == desired:
             continue  # already correct — skip to avoid unnecessary disk write
         # Rewrite only the orphan key in the frontmatter block
-        path = wiki_dir / f"{slug}.md"
+        path = slug_to_path.get(slug, wiki_dir / f"{slug}.md")
         m = _FRONTMATTER_RE.match(text)
         if not m:
             continue
@@ -103,7 +115,17 @@ def lint_report(
         from synthadoc import errors as E
         E.cli_error(E.WIKI_NOT_FOUND, f"Wiki directory not found: {wiki_dir}")
 
-    pages = list(wiki_dir.glob("*.md"))
+    # Walk the vault recursively so pages in subject folders are linted.
+    # Stem dedup with first-seen-wins matches WikiStorage.list_pages.
+    seen: set[str] = set()
+    pages = []
+    slug_to_path: dict[str, Path] = {}
+    for p in sorted(wiki_dir.rglob("*.md")):
+        if p.stem in seen:
+            continue
+        seen.add(p.stem)
+        pages.append(p)
+        slug_to_path[p.stem] = p
 
     page_texts: dict[str, str] = {p.stem: p.read_text(encoding="utf-8") for p in pages}
 
@@ -148,7 +170,7 @@ def lint_report(
 
     # Sync orphan: true/false frontmatter so the Obsidian dashboard Dataview
     # query (WHERE orphan = true) reflects the same result as this report.
-    _sync_orphan_frontmatter(wiki_dir, page_texts, set(orphans))
+    _sync_orphan_frontmatter(wiki_dir, page_texts, set(orphans), slug_to_path=slug_to_path)
 
     typer.echo(
         f"\n{len(contradicted)} contradiction(s), {len(orphans)} orphan(s) found."

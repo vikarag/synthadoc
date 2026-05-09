@@ -389,7 +389,16 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES) -> FastAP
         import yaml as _yaml
         from synthadoc.agents.lint_agent import find_orphan_slugs, LINT_SKIP_SLUGS
         wiki_dir = wiki_root / "wiki"
-        pages = list(wiki_dir.glob("*.md"))
+        # Walk the vault recursively so the lint-report endpoint sees
+        # the full subject-grouped vault. Stem dedup mirrors
+        # WikiStorage.list_pages (first-seen-wins).
+        seen: set[str] = set()
+        pages = []
+        for p in wiki_dir.rglob("*.md"):
+            if p.stem in seen:
+                continue
+            seen.add(p.stem)
+            pages.append(p)
 
         page_texts: dict[str, str] = {p.stem: p.read_text(encoding="utf-8") for p in pages}
 
